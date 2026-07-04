@@ -1,0 +1,162 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>djai</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+  <header>
+    <h1 id="station">djai</h1>
+    <span class="live" id="live-dot" title="on air">&#9679;</span>
+  </header>
+
+  <section class="card now-playing">
+    <div class="label">now playing</div>
+    <div class="now" id="now">&mdash;</div>
+    <div class="meta" id="nowmeta"></div>
+    <div class="elapsed" id="elapsed"></div>
+  </section>
+
+  <section class="card">
+    <div class="label">recently played</div>
+    <ul class="hist" id="hist"><li class="dim">nothing yet</li></ul>
+  </section>
+
+  <form id="cfg" method="post" action="/config">
+    <section class="card">
+      <div class="label">station &amp; host</div>
+      <div class="grid">
+        <div>
+          <label for="f-station">station name</label>
+          <input type="text" name="station" id="f-station" autocomplete="off">
+        </div>
+        <div>
+          <label for="f-tts">voice engine <span class="note" id="ttsnote"></span></label>
+          <select name="tts" id="f-tts">
+            <option value="auto">auto</option>
+            <option value="piper">piper (local)</option>
+            <option value="elevenlabs">elevenlabs (cloud)</option>
+            <option value="openai">openai / compatible server</option>
+            <option value="groq">groq (playai)</option>
+            <option value="espeak">espeak</option>
+            <option value="command">custom command</option>
+          </select>
+        </div>
+        <div class="wide">
+          <label for="f-persona">host persona</label>
+          <input type="text" name="persona" id="f-persona"
+                 placeholder="e.g. dry wit, slow late-night drawl" autocomplete="off">
+        </div>
+        <div>
+          <label for="f-talk">talks every &hellip; segues (0 = silent)</label>
+          <input type="number" name="talk_every" id="f-talk" min="0" step="1">
+        </div>
+        <div>
+          <label for="f-duck">music under voice: <span id="duckval"></span></label>
+          <input type="range" name="duck_gain" id="f-duck" min="0" max="1" step="0.05">
+        </div>
+      </div>
+    </section>
+
+    <section class="card">
+      <div class="label">the brain</div>
+      <div class="grid">
+        <div class="wide">
+          <label for="f-vibe">vibe directive <span class="note" id="vibenote"></span></label>
+          <input type="text" name="vibe" id="f-vibe"
+                 placeholder="e.g. late night warehouse — empty = BPM autopilot"
+                 autocomplete="off">
+        </div>
+        <div>
+          <label for="f-model">claude model</label>
+          <input type="text" name="model" id="f-model" autocomplete="off">
+        </div>
+        <div>
+          <label for="f-fade">crossfade length (beats)</label>
+          <input type="number" name="fade_beats" id="f-fade" min="2" max="64" step="1">
+        </div>
+      </div>
+    </section>
+
+    <section class="card">
+      <details>
+        <summary class="label">services &amp; keys</summary>
+        <p class="note">keys: leave blank to keep the current value, enter
+          <code>-</code> to clear. Keys are never shown back, only their last
+          four characters. "apply &amp; save" writes them to the config file
+          (chmod&nbsp;600); env vars work too.</p>
+        <div class="grid">
+          <div>
+            <label for="k-anthropic">anthropic key <span class="note" id="s-anthropic"></span></label>
+            <input type="password" name="anthropic_key" id="k-anthropic" autocomplete="off">
+          </div>
+          <div>
+            <label for="k-elevenlabs">elevenlabs key <span class="note" id="s-elevenlabs"></span></label>
+            <input type="password" name="elevenlabs_key" id="k-elevenlabs" autocomplete="off">
+          </div>
+          <div>
+            <label for="k-openai">openai key <span class="note" id="s-openai"></span></label>
+            <input type="password" name="openai_key" id="k-openai" autocomplete="off">
+          </div>
+          <div>
+            <label for="k-groq">groq key <span class="note" id="s-groq"></span></label>
+            <input type="password" name="groq_key" id="k-groq" autocomplete="off">
+          </div>
+          <div>
+            <label for="f-el-voice">elevenlabs voice id</label>
+            <input type="text" name="elevenlabs_voice" id="f-el-voice" autocomplete="off">
+          </div>
+          <div>
+            <label for="f-el-model">elevenlabs model</label>
+            <input type="text" name="elevenlabs_model" id="f-el-model" autocomplete="off">
+          </div>
+          <div>
+            <label for="f-oa-voice">openai voice</label>
+            <input type="text" name="openai_voice" id="f-oa-voice" autocomplete="off">
+          </div>
+          <div>
+            <label for="f-oa-model">openai model</label>
+            <input type="text" name="openai_model" id="f-oa-model" autocomplete="off">
+          </div>
+          <div class="wide">
+            <label for="f-oa-url">openai-compatible base url
+              <span class="note">(local Kokoro/LM Studio; "-" to reset)</span></label>
+            <input type="text" name="openai_base_url" id="f-oa-url"
+                   placeholder="http://localhost:8880/v1" autocomplete="off">
+          </div>
+          <div>
+            <label for="f-gq-voice">groq voice</label>
+            <input type="text" name="groq_voice" id="f-gq-voice" autocomplete="off">
+          </div>
+          <div>
+            <label for="f-gq-model">groq model</label>
+            <input type="text" name="groq_model" id="f-gq-model" autocomplete="off">
+          </div>
+          <div class="wide">
+            <label for="f-piper">piper voice path <span class="note">("-" = auto-detect)</span></label>
+            <input type="text" name="piper_voice" id="f-piper"
+                   placeholder="~/.local/share/djai/voices/….onnx" autocomplete="off">
+          </div>
+          <div class="wide">
+            <label for="f-cmd">custom tts command <span class="note">({text} and {out})</span></label>
+            <input type="text" name="tts_command" id="f-cmd"
+                   placeholder="flite -voice slt -t {text} -o {out}" autocomplete="off">
+          </div>
+        </div>
+      </details>
+    </section>
+
+    <section class="card actions">
+      <button type="submit">apply</button>
+      <button type="submit" name="save" value="1" class="secondary"
+              title="also write these settings to the config file">apply &amp; save</button>
+      <span class="note" id="applied"></span>
+    </section>
+  </form>
+
+  <footer id="foot"></footer>
+  <script src="/static/app.js"></script>
+</body>
+</html>

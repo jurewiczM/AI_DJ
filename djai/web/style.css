@@ -1,0 +1,171 @@
+/* djai web ui - late-night radio dashboard */
+
+:root {
+  --bg: #14141c;
+  --card: #1d1d28;
+  --input: #2a2a38;
+  --fg: #e8e6e3;
+  --dim: #9a97a3;
+  --accent: #e2574c;
+}
+
+* { box-sizing: border-box; }
+
+body {
+  font: 15px/1.5 system-ui, -apple-system, sans-serif;
+  max-width: 640px;
+  margin: 2rem auto;
+  padding: 0 1rem;
+  background: var(--bg);
+  color: var(--fg);
+}
+
+header {
+  display: flex;
+  align-items: baseline;
+  gap: .5rem;
+}
+
+h1 {
+  font-size: 1.3rem;
+  letter-spacing: .06em;
+  margin: 0;
+}
+
+.live {
+  color: var(--accent);
+  animation: pulse 2s ease-in-out infinite;
+}
+
+@keyframes pulse {
+  50% { opacity: .35; }
+}
+
+.card {
+  background: var(--card);
+  border-radius: 10px;
+  padding: 1rem 1.25rem;
+  margin: 1rem 0;
+}
+
+.label {
+  color: var(--dim);
+  font-size: .78rem;
+  text-transform: uppercase;
+  letter-spacing: .1em;
+  margin-bottom: .35rem;
+}
+
+.now {
+  font-size: 1.3rem;
+  font-weight: 650;
+  overflow-wrap: anywhere;
+}
+
+.meta, .elapsed, footer, .note {
+  color: var(--dim);
+  font-size: .85rem;
+}
+
+.hist {
+  margin: .3rem 0 0;
+  padding-left: 1.2rem;
+  color: var(--dim);
+  font-size: .9rem;
+}
+
+.hist li { margin: .15rem 0; }
+.dim { list-style: none; margin-left: -1.2rem; }
+
+label {
+  display: block;
+  margin-top: .7rem;
+  color: var(--dim);
+  font-size: .85rem;
+}
+
+.grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: .35rem 1.2rem;
+}
+
+.grid .wide { grid-column: 1 / -1; }
+
+@media (max-width: 480px) {
+  .grid { grid-template-columns: 1fr; }
+}
+
+input[type="text"], input[type="number"], select {
+  width: 100%;
+  padding: .45rem .6rem;
+  margin-top: .25rem;
+  border: 0;
+  border-radius: 6px;
+  background: var(--input);
+  color: inherit;
+  font: inherit;
+}
+
+input[type="range"] {
+  width: 100%;
+  margin-top: .8rem;
+  accent-color: var(--accent);
+}
+
+input:focus-visible {
+  outline: 2px solid var(--accent);
+}
+
+button {
+  padding: .45rem 1.2rem;
+  border: 0;
+  border-radius: 6px;
+  background: var(--accent);
+  color: #fff;
+  font-weight: 600;
+  font: inherit;
+  cursor: pointer;
+}
+
+button.secondary {
+  background: var(--input);
+  color: var(--fg);
+}
+
+button:hover { filter: brightness(1.1); }
+
+.actions {
+  display: flex;
+  align-items: center;
+  gap: .8rem;
+  flex-wrap: wrap;
+}
+
+footer { margin-top: 1.5rem; }
+
+summary {
+  cursor: pointer;
+  user-select: none;
+}
+
+details > .grid, details > .note {
+  margin-top: .6rem;
+}
+
+code {
+  background: var(--input);
+  padding: 0 .3rem;
+  border-radius: 4px;
+}
+
+input[type="password"] {
+  width: 100%;
+  padding: .45rem .6rem;
+  margin-top: .25rem;
+  border: 0;
+  border-radius: 6px;
+  background: var(--input);
+  color: inherit;
+  font: inherit;
+}

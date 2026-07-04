@@ -1,0 +1,30 @@
+[project]
+name = "djai"
+version = "0.1.0"
+description = "AI Virtual DJ - auto-mixing radio station for your own music library"
+requires-python = ">=3.11"
+dependencies = [
+    "librosa>=0.10",
+    "numpy",
+    "scipy",
+    "soundfile",
+    "sounddevice",
+    "anthropic",
+]
+
+[project.optional-dependencies]
+dev = ["pytest"]
+voice = ["piper-tts"]  # local TTS for --voice (also needs a downloaded model)
+
+[project.scripts]
+djai = "djai.cli:main"
+
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[tool.setuptools.packages.find]
+include = ["djai*"]
+
+[tool.setuptools.package-data]
+djai = ["web/*", "schema.sql"]
