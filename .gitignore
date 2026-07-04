@@ -7,3 +7,5 @@ __pycache__/
 *.so
 *.o
 .env/
+ai-virtual-dj-plan.md
+CLAUDE.md
