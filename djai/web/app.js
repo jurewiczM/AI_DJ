@@ -11,9 +11,12 @@ const FIELDS = {
   station: "f-station",
   persona: "f-persona",
   vibe: "f-vibe",
+  brain_provider: "f-provider",
+  brain_base_url: "f-brain-url",
   model: "f-model",
   tts: "f-tts",
   talk_every: "f-talk",
+  deslop: "f-deslop",
   duck_gain: "f-duck",
   fade_beats: "f-fade",
   elevenlabs_voice: "f-el-voice",
@@ -33,7 +36,13 @@ const KEYS = {
   elevenlabs: "s-elevenlabs",
   openai: "s-openai",
   groq: "s-groq",
+  google: "s-google",
+  xai: "s-xai",
+  mistral: "s-mistral",
 };
+
+const KEY_INPUTS = ["k-anthropic", "k-elevenlabs", "k-openai", "k-groq",
+                    "k-google", "k-xai", "k-mistral"];
 
 function fmtClock(seconds) {
   const s = Math.max(0, Math.floor(seconds));
@@ -74,10 +83,20 @@ function render(s) {
   }
   $("duckval").textContent = `${Math.round(s.duck_gain * 100)}%`;
 
-  $("vibenote").textContent = s.llm_selector ? "(Claude is picking)" : "(BPM autopilot)";
+  const brain = s.brain_active || (s.brain_provider === "auto" ? "none" : s.brain_provider);
+  $("vibenote").textContent = s.llm_selector
+    ? `(${brain} is picking)`
+    : "(BPM autopilot)";
+  $("brainnote").textContent = s.brain_active
+    ? `(active: ${s.brain_active})`
+    : "(no key, heuristics)";
+
+  $("btn-pause").textContent = s.paused ? "▶" : "⏸"; // play / pause glyph
+  $("btn-pause").classList.toggle("active", !!s.paused);
+  $("now").classList.toggle("paused", !!s.paused);
   $("ttsnote").textContent = s.voice
     ? (s.tts_active ? `(on air via ${s.tts_active})` : "")
-    : "(voice off — pick an engine to enable)";
+    : "(voice off, pick an engine to enable)";
 
   const stream = s.stream_url ? ` · ${s.stream_url.replace(/:[^:@/]*@/, ":•••@")}` : "";
   $("foot").textContent =
@@ -105,6 +124,22 @@ $("f-duck").addEventListener("input", (ev) => {
   $("duckval").textContent = `${Math.round(ev.target.value * 100)}%`;
 });
 
+// Transport controls POST /control (separate from the config form).
+for (const btn of document.querySelectorAll(".transport-btn")) {
+  btn.addEventListener("click", async () => {
+    try {
+      await fetch("/control", {
+        method: "POST",
+        headers: { "Content-Type": "application/x-www-form-urlencoded" },
+        body: new URLSearchParams({ action: btn.dataset.action }),
+      });
+      poll();
+    } catch {
+      /* station gone; the live dot already reflects it */
+    }
+  });
+}
+
 $("cfg").addEventListener("submit", async (ev) => {
   ev.preventDefault();
   const body = new URLSearchParams(new FormData(ev.target, ev.submitter));
@@ -113,7 +148,7 @@ $("cfg").addEventListener("submit", async (ev) => {
     headers: { "Content-Type": "application/x-www-form-urlencoded" },
     body,
   });
-  for (const id of ["k-anthropic", "k-elevenlabs", "k-openai", "k-groq"]) {
+  for (const id of KEY_INPUTS) {
     $(id).value = ""; // never keep secrets sitting in the DOM
   }
   await poll();

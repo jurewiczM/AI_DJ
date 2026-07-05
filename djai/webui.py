@@ -25,6 +25,7 @@ from pathlib import Path
 from urllib.parse import parse_qs
 
 from . import config as cfgmod
+from .controls import Controls
 from .db import Track
 
 # Panel form field -> Config attribute, for the per-service TTS settings.
@@ -41,6 +42,11 @@ _SETTING_FIELDS = {
     "tts_command": "tts_command",
 }
 _CLEARABLE = {"openai_base_url", "voice", "tts_command"}
+
+# Which service keys feed the brain vs. the TTS engine (openai/groq feed both).
+_BRAIN_KEYS = {"anthropic_key", "openai_key", "groq_key",
+               "google_key", "xai_key", "mistral_key"}
+_TTS_KEYS = {"elevenlabs_key", "openai_key", "groq_key"}
 
 
 def _mask(secret: str | None) -> str | None:
@@ -68,13 +74,15 @@ class StationState:
 
     def __init__(self, config, mode: str = "local", stream_url: str | None = None,
                  selector=None, host=None, pool: list[Track] | None = None,
-                 config_path=None, fade_beats: int | None = None):
+                 config_path=None, fade_beats: int | None = None, brain=None):
         self.config = config
         self.mode = mode
         self.stream_url = stream_url
         self.selector = selector
         self.host = host
+        self.brain = brain
         self.pool = pool or []
+        self.controls = Controls()  # live skip / pause / stop
         self.config_path = config_path
         self.duck_gain = config.duck_gain
         self.fade_beats = fade_beats if fade_beats is not None else config.fade_beats
@@ -122,13 +130,18 @@ class StationState:
             "uptime": round(time.time() - self.started),
             "current": self.current,
             "history": list(self.history),
+            "paused": self.controls.paused,
             "vibe": self.vibe,
-            "model": self.config.model or "claude-opus-4-8",
+            "brain_provider": self.config.brain_provider or "auto",
+            "brain_base_url": self.config.brain_base_url,
+            "brain_active": getattr(self.brain, "name", None),
+            "model": self.config.model or getattr(self.brain, "model", None) or "",
             "llm_selector": self.selector is not None,
             "voice": self.host is not None,
             "tts": self.config.tts,
             "tts_active": getattr(getattr(self.host, "tts", None), "name", None),
             "talk_every": self.host.talk_every if self.host else self.config.talk_every,
+            "deslop": "on" if (self.host.deslop if self.host else self.config.deslop) else "off",
             "duck_gain": self.duck_gain,
             "fade_beats": self.fade_beats,
             "config_path": str(self.config_path) if self.config_path else None,
@@ -159,7 +172,7 @@ class StationState:
 
         # -- service keys first: anything (re)created below must see them.
         # Panel semantics: empty = keep, "-" = clear, anything else = replace.
-        llm_dirty = tts_dirty = False
+        brain_dirty = tts_dirty = False
         for attr, env in cfgmod.ENV_KEYS.items():
             v = field(attr)
             if not v:
@@ -170,9 +183,9 @@ class StationState:
             else:
                 setattr(self.config, attr, v)
                 os.environ[env] = v
-            if attr == "anthropic_key":
-                llm_dirty = True
-            else:
+            if attr in _BRAIN_KEYS:
+                brain_dirty = True
+            if attr in _TTS_KEYS:
                 tts_dirty = True
 
         for form_key, attr in _SETTING_FIELDS.items():
@@ -182,18 +195,26 @@ class StationState:
             setattr(self.config, attr, None if v == "-" and attr in _CLEARABLE else v)
             tts_dirty = True
 
-        if llm_dirty:
-            try:
-                import anthropic
+        # Brain provider / base_url / model are all rebuild triggers.
+        for form_key, attr in (("brain_provider", "brain_provider"),
+                               ("brain_base_url", "brain_base_url"), ("model", "model")):
+            if (v := field(form_key)) is not None:
+                setattr(self.config, attr, None if v in ("", "-") else v)
+                brain_dirty = True
 
-                client = anthropic.Anthropic()
+        if brain_dirty:
+            try:
+                from . import brain as brainmod
+
+                self.brain = brainmod.create_brain(self.config)
                 if self.selector:
-                    self.selector.client = client
+                    self.selector.brain = self.brain
                 if self.host:
-                    self.host.client = client
-                notes.append("anthropic key updated")
+                    self.host.brain = self.brain
+                notes.append(f"brain: {self.brain.name}" if self.brain
+                             else "brain: heuristics only (no key)")
             except Exception as e:
-                notes.append(f"anthropic: {e}")
+                notes.append(f"brain: {e}")
 
         if (v := field("station")) is not None and v:
             self.config.station = v
@@ -203,13 +224,6 @@ class StationState:
             self.config.persona = v
             if self.host:
                 self.host.set_style(persona=v)
-        if (v := field("model")) is not None:
-            self.config.model = v or None
-            if self.selector:
-                self.selector.model = v or selector_default_model()
-            if self.host:
-                self.host.model = v or selector_default_model()
-
         if (v := field("vibe")) is not None:
             self.config.vibe = v or None
             if v:
@@ -218,7 +232,7 @@ class StationState:
                 else:
                     from . import selector as selmod
 
-                    self.selector = selmod.LLMSelector(v, self.pool, model=self.config.model)
+                    self.selector = selmod.LLMSelector(v, self.pool, brain=self.brain)
                 if self.host:
                     self.host.vibe = v
             else:
@@ -243,9 +257,9 @@ class StationState:
                     self.host.tts = engine
                 else:
                     self.host = hostmod.Host(
-                        engine, vibe=self.vibe, model=self.config.model,
+                        engine, vibe=self.vibe, brain=self.brain,
                         station=self.config.station, persona=self.config.persona,
-                        talk_every=self.config.talk_every,
+                        talk_every=self.config.talk_every, deslop=self.config.deslop,
                     )
             except Exception as e:
                 self.config.tts = previous  # failed engines aren't committed
@@ -259,6 +273,10 @@ class StationState:
                     self.host.talk_every = n
             except ValueError:
                 notes.append("talk_every must be a number")
+        if (v := field("deslop")) is not None:
+            self.config.deslop = v in ("on", "1", "true", "yes")
+            if self.host:
+                self.host.deslop = self.config.deslop
         if (v := field("duck_gain")) is not None:
             try:
                 self.duck_gain = self.config.duck_gain = min(1.0, max(0.0, float(v)))
@@ -278,12 +296,6 @@ class StationState:
                 notes.append(f"save failed: {e}")
 
         self.notice = "; ".join(notes) if notes else "applied"
-
-
-def selector_default_model() -> str:
-    from .selector import DEFAULT_MODEL
-
-    return DEFAULT_MODEL
 
 
 class _Handler(BaseHTTPRequestHandler):
@@ -309,14 +321,20 @@ class _Handler(BaseHTTPRequestHandler):
         self._send(200, ctype, path.read_bytes())
 
     def do_POST(self) -> None:
-        if self.path != "/config":
-            self._send(404, "text/plain", b"not found")
-            return
         length = int(self.headers.get("Content-Length", 0))
-        self.state.apply(parse_qs(self.rfile.read(length).decode()))
-        self.send_response(303)
-        self.send_header("Location", "/")
-        self.end_headers()
+        body = self.rfile.read(length).decode()
+        if self.path == "/config":
+            self.state.apply(parse_qs(body))
+            self.send_response(303)
+            self.send_header("Location", "/")
+            self.end_headers()
+        elif self.path == "/control":
+            action = parse_qs(body).get("action", [""])[0]
+            note = self.state.controls.apply(action)
+            self._send(200, "application/json",
+                       json.dumps({"note": note, "paused": self.state.controls.paused}).encode())
+        else:
+            self._send(404, "text/plain", b"not found")
 
     def _send(self, code: int, ctype: str, body: bytes) -> None:
         self.send_response(code)

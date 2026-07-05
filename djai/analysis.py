@@ -24,7 +24,7 @@ def analyze_file(path: str, sr: int = SAMPLE_RATE) -> dict:
 
 
 def analyze_audio(y: np.ndarray, sr: int = SAMPLE_RATE) -> dict:
-    import librosa  # deferred: slow import, keep CLI startup snappy
+    import librosa  # deferred: slow import, so CLI startup stays fast
 
     duration = len(y) / sr
 
@@ -87,7 +87,7 @@ def camelot(pitch_class: int, mode: str) -> str:
 def detect_cues(
     beats: np.ndarray, energy: np.ndarray, energy_hop: float, duration: float
 ) -> tuple[float, float]:
-    """Phase-1 heuristic: the mix region is where the track is 'loud enough'.
+    """Cue heuristic: the mix region is where the track is 'loud enough'.
 
     cue_in = first beat once energy rises above threshold (intro ends),
     cue_out = last beat before energy falls below it (outro starts).

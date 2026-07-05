@@ -17,6 +17,14 @@
     <div class="now" id="now">&mdash;</div>
     <div class="meta" id="nowmeta"></div>
     <div class="elapsed" id="elapsed"></div>
+    <div class="transport" id="transport">
+      <button type="button" class="transport-btn" data-action="toggle" id="btn-pause"
+              title="pause / resume">&#9208;</button>
+      <button type="button" class="transport-btn" data-action="skip"
+              title="skip to next track">&#9197;</button>
+      <button type="button" class="transport-btn" data-action="stop"
+              title="stop the station">&#9209;</button>
+    </div>
   </section>
 
   <section class="card">
@@ -54,6 +62,13 @@
           <input type="number" name="talk_every" id="f-talk" min="0" step="1">
         </div>
         <div>
+          <label for="f-deslop">deslop <span class="note">(reject cliché banter)</span></label>
+          <select name="deslop" id="f-deslop">
+            <option value="on">on</option>
+            <option value="off">off</option>
+          </select>
+        </div>
+        <div>
           <label for="f-duck">music under voice: <span id="duckval"></span></label>
           <input type="range" name="duck_gain" id="f-duck" min="0" max="1" step="0.05">
         </div>
@@ -66,12 +81,31 @@
         <div class="wide">
           <label for="f-vibe">vibe directive <span class="note" id="vibenote"></span></label>
           <input type="text" name="vibe" id="f-vibe"
-                 placeholder="e.g. late night warehouse — empty = BPM autopilot"
+                 placeholder="e.g. late night warehouse (empty = BPM autopilot)"
                  autocomplete="off">
         </div>
         <div>
-          <label for="f-model">claude model</label>
+          <label for="f-provider">model provider <span class="note" id="brainnote"></span></label>
+          <select name="brain_provider" id="f-provider">
+            <option value="auto">auto (first key found)</option>
+            <option value="anthropic">anthropic (claude)</option>
+            <option value="openai">openai</option>
+            <option value="groq">groq</option>
+            <option value="xai">xai (grok)</option>
+            <option value="mistral">mistral</option>
+            <option value="gemini">google gemini</option>
+            <option value="local">local / openai-compatible</option>
+          </select>
+        </div>
+        <div>
+          <label for="f-model">model <span class="note">(blank = provider default)</span></label>
           <input type="text" name="model" id="f-model" autocomplete="off">
+        </div>
+        <div class="wide">
+          <label for="f-brain-url">brain base url
+            <span class="note">(provider = local; "-" to reset)</span></label>
+          <input type="text" name="brain_base_url" id="f-brain-url"
+                 placeholder="http://localhost:11434/v1" autocomplete="off">
         </div>
         <div>
           <label for="f-fade">crossfade length (beats)</label>
@@ -103,6 +137,18 @@
           <div>
             <label for="k-groq">groq key <span class="note" id="s-groq"></span></label>
             <input type="password" name="groq_key" id="k-groq" autocomplete="off">
+          </div>
+          <div>
+            <label for="k-google">google key <span class="note" id="s-google"></span></label>
+            <input type="password" name="google_key" id="k-google" autocomplete="off">
+          </div>
+          <div>
+            <label for="k-xai">xai key <span class="note" id="s-xai"></span></label>
+            <input type="password" name="xai_key" id="k-xai" autocomplete="off">
+          </div>
+          <div>
+            <label for="k-mistral">mistral key <span class="note" id="s-mistral"></span></label>
+            <input type="password" name="mistral_key" id="k-mistral" autocomplete="off">
           </div>
           <div>
             <label for="f-el-voice">elevenlabs voice id</label>

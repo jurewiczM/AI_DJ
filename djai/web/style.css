@@ -77,6 +77,24 @@ h1 {
 .hist li { margin: .15rem 0; }
 .dim { list-style: none; margin-left: -1.2rem; }
 
+.now.paused { opacity: .5; }
+
+.transport {
+  display: flex;
+  gap: .5rem;
+  margin-top: .8rem;
+}
+
+.transport-btn {
+  padding: .35rem .8rem;
+  background: var(--input);
+  color: var(--fg);
+  font-size: 1.1rem;
+  line-height: 1;
+}
+
+.transport-btn.active { background: var(--accent); color: #fff; }
+
 label {
   display: block;
   margin-top: .7rem;

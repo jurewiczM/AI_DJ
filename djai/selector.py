@@ -1,4 +1,4 @@
-"""Phase 3 brain: heuristic shortlist + LLM final pick with vibe directives.
+"""The brain: heuristic shortlist + LLM final pick with vibe directives.
 
 Heuristics prune (BPM window, Camelot key compatibility, recency), then the
 LLM makes the final call from a handful of candidates - the whole library is
@@ -9,7 +9,6 @@ falls back to the top heuristic candidate so the music never stops.
 from __future__ import annotations
 
 import json
-import os
 
 import numpy as np
 
@@ -94,26 +93,32 @@ class LLMSelector:
         pool: list[Track],
         model: str | None = None,
         client=None,
+        brain=None,
         quiet: bool = False,
     ):
         self.vibe = vibe
-        self.model = model or os.environ.get("DJAI_MODEL", DEFAULT_MODEL)
         self.quiet = quiet
         self.history: list[str] = []
         # Library-relative energy scale so per-track levels are comparable.
         self._energy_scale = max(
             (float(np.mean(t.energy)) for t in pool if len(t.energy)), default=1.0
         ) or 1.0
-        if client is not None:
-            self.client = client
+        # `brain` is any object with pick_json(); `client` is the legacy
+        # anthropic-SDK seam kept for back-compat (wrapped into an AnthropicBrain).
+        if brain is not None:
+            self.brain = brain
+        elif client is not None:
+            from .brain import AnthropicBrain
+
+            self.brain = AnthropicBrain(model=model, client=client)
         else:
             try:
-                import anthropic  # deferred: optional at runtime
+                from .brain import AnthropicBrain
 
-                self.client = anthropic.Anthropic()
+                self.brain = AnthropicBrain(model=model)
             except Exception as e:
                 self._say(f"selector: LLM unavailable ({e}) - heuristics only")
-                self.client = None
+                self.brain = None
 
     def __call__(self, current: Track, pool: list[Track], recent_ids: set[int]) -> Track:
         self.history.append(current.name)
@@ -122,7 +127,7 @@ class LLMSelector:
         candidates = shortlist(current, pool, recent_ids)
         if not candidates:
             return current
-        if self.client is None or len(candidates) == 1:
+        if self.brain is None or len(candidates) == 1:
             return candidates[0]
 
         pick = self._llm_pick(current, candidates)
@@ -148,21 +153,11 @@ class LLMSelector:
             + "\n".join(json.dumps(self._describe(t)) for t in candidates)
         )
         try:
-            response = self.client.messages.create(
-                model=self.model,
-                max_tokens=1024,
-                system=SYSTEM,
-                output_config={"format": {"type": "json_schema", "schema": PICK_SCHEMA}},
-                messages=[{"role": "user", "content": prompt}],
-            )
-            if response.stop_reason not in ("end_turn", "stop_sequence"):
-                raise ValueError(f"unexpected stop_reason {response.stop_reason!r}")
-            text = next(b.text for b in response.content if b.type == "text")
-            data = json.loads(text)
+            data = self.brain.pick_json(SYSTEM, prompt, PICK_SCHEMA)
             pick = next((t for t in candidates if t.id == data["track_id"]), None)
             if pick is None:
                 raise ValueError(f"model chose unknown track_id {data['track_id']}")
-            self._say(f"🧠 {data['reason']}")
+            self._say(f"pick: {data['reason']}")
             return pick
         except Exception as e:
             self._say(f"selector: falling back to heuristics ({e})")

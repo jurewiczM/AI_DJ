@@ -25,6 +25,7 @@ class Config:
     station: str = "DJ AI"      # what the host calls the station on air
     persona: str = ""           # extra style notes for the host, e.g. "dry wit, slow drawl"
     talk_every: int = 1         # voice-over every Nth segue (0 = never talk)
+    deslop: bool = True         # reject cliché banter and regenerate once
     tts: str = "auto"           # auto | piper | elevenlabs | openai | groq | espeak | command
     voice: str | None = None    # path to a Piper .onnx model (default: auto-detect)
     elevenlabs_voice: str = "21m00Tcm4TlvDq8ikWAM"   # ElevenLabs voice id
@@ -37,7 +38,9 @@ class Config:
     tts_command: str | None = None  # CLI template with {text} and {out}
     fade_beats: int = 8         # crossfade length in beats
     duck_gain: float = 0.25     # music level under the voice (0..1)
-    model: str | None = None    # anthropic model id (default: claude-opus-4-8)
+    brain_provider: str | None = None  # auto | anthropic | openai | groq | xai | mistral | gemini | local
+    brain_base_url: str | None = None  # OpenAI-compatible server for a "local" brain
+    model: str | None = None    # LLM model id (provider-dependent; default per provider)
     vibe: str | None = None     # default vibe directive (enables the LLM selector)
     stream_url: str | None = None    # icecast mount, e.g. icecast://source:pw@host:8000/djai
     stream_format: str = "mp3"       # mp3 | ogg
@@ -52,6 +55,9 @@ class Config:
     elevenlabs_key: str | None = None
     openai_key: str | None = None
     groq_key: str | None = None
+    google_key: str | None = None
+    xai_key: str | None = None
+    mistral_key: str | None = None
 
 
 # (section, key) in the TOML file -> Config attribute.
@@ -59,6 +65,7 @@ _KEYS = {
     ("station", "name"): "station",
     ("host", "persona"): "persona",
     ("host", "talk_every"): "talk_every",
+    ("host", "deslop"): "deslop",
     ("host", "tts"): "tts",
     ("host", "voice"): "voice",
     ("host", "elevenlabs_voice"): "elevenlabs_voice",
@@ -71,6 +78,8 @@ _KEYS = {
     ("host", "tts_command"): "tts_command",
     ("mix", "fade_beats"): "fade_beats",
     ("mix", "duck_gain"): "duck_gain",
+    ("brain", "provider"): "brain_provider",
+    ("brain", "base_url"): "brain_base_url",
     ("brain", "model"): "model",
     ("brain", "vibe"): "vibe",
     ("stream", "url"): "stream_url",
@@ -84,6 +93,9 @@ _KEYS = {
     ("keys", "elevenlabs"): "elevenlabs_key",
     ("keys", "openai"): "openai_key",
     ("keys", "groq"): "groq_key",
+    ("keys", "google"): "google_key",
+    ("keys", "xai"): "xai_key",
+    ("keys", "mistral"): "mistral_key",
 }
 
 # Config attribute -> the environment variable the rest of the code reads.
@@ -92,6 +104,9 @@ ENV_KEYS = {
     "elevenlabs_key": "ELEVENLABS_API_KEY",
     "openai_key": "OPENAI_API_KEY",
     "groq_key": "GROQ_API_KEY",
+    "google_key": "GOOGLE_API_KEY",
+    "xai_key": "XAI_API_KEY",
+    "mistral_key": "MISTRAL_API_KEY",
 }
 
 
@@ -154,6 +169,7 @@ def sample(cfg: Config | None = None) -> str:
         "[host]",
         _line("persona", c.persona, 'style notes, e.g. "dry wit, slow late-night drawl"'),
         _line("talk_every", c.talk_every, "voice-over every Nth segue (0 = never talk)"),
+        _line("deslop", c.deslop, "reject cliché banter and regenerate once"),
         _line("tts", c.tts, "auto | piper | elevenlabs | openai | groq | espeak | command"),
         _line("voice", c.voice, "Piper .onnx model (default: auto-detect, or $DJAI_VOICE)",
               '"/path/to/voice.onnx"'),
@@ -173,7 +189,13 @@ def sample(cfg: Config | None = None) -> str:
         _line("duck_gain", c.duck_gain, "music level while the host talks (0..1)"),
         "",
         "[brain]",
-        _line("model", c.model, "anthropic model for picks + banter ($DJAI_MODEL also works)",
+        _line("provider", c.brain_provider,
+              "auto | anthropic | openai | groq | xai | mistral | gemini | local",
+              '"openai"'),
+        _line("base_url", c.brain_base_url,
+              "OpenAI-compatible server for provider = \"local\"",
+              '"http://localhost:11434/v1"'),
+        _line("model", c.model, "LLM model for picks + banter ($DJAI_MODEL also works)",
               '"claude-opus-4-8"'),
         _line("vibe", c.vibe, "default vibe directive (--vibe overrides)",
               '"eclectic radio"'),
@@ -195,8 +217,11 @@ def sample(cfg: Config | None = None) -> str:
         "# A key set here overrides the environment.",
         _line("anthropic", c.anthropic_key, "Claude track picks + banter", '"sk-ant-..."'),
         _line("elevenlabs", c.elevenlabs_key, "", '"..."'),
-        _line("openai", c.openai_key, "", '"sk-..."'),
-        _line("groq", c.groq_key, "", '"gsk_..."'),
+        _line("openai", c.openai_key, "OpenAI brain and/or TTS", '"sk-..."'),
+        _line("groq", c.groq_key, "Groq brain and/or TTS", '"gsk_..."'),
+        _line("google", c.google_key, "Gemini brain", '"..."'),
+        _line("xai", c.xai_key, "xAI Grok brain", '"xai-..."'),
+        _line("mistral", c.mistral_key, "Mistral brain", '"..."'),
         "",
     ]
     return "\n".join(lines)

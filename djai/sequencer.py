@@ -114,6 +114,7 @@ def stream_mix(
     choose: Callable[[Track, list[Track], set[int]], Track] | None = None,
     voice_for: Callable[[Track, Track], np.ndarray | None] | None = None,
     duck_gain: float | Callable[[], float] = DUCK_GAIN,
+    controls=None,
 ) -> Iterator[np.ndarray]:
     """Yield a continuous stereo float32 mix of the pool, crossfading on beats.
 
@@ -123,11 +124,28 @@ def stream_mix(
     returns a voice-over for each segue, duck-mixed over the incoming intro.
     `fade_beats`/`duck_gain` may be zero-arg callables, re-read per
     transition so the web panel can adjust them mid-mix.
+    `controls` (controls.Controls) lets the mix be skipped or stopped live:
+    a skip ends the current track's body early, straight into the next segue.
     """
     choose = choose or choose_next
     if not pool:
         return
     history: deque[int] = deque(maxlen=min(HISTORY_SIZE, max(0, len(pool) - 2)))
+
+    def emit(segment, skippable=True):
+        """Yield a segment blockwise; stop early on a live skip/stop command.
+
+        Returns "stop", "skip", or None (played out) - captured via
+        `reason = yield from emit(...)`.
+        """
+        for blk in _blocks(segment, block):
+            if controls is not None:
+                if controls.stopped:
+                    return "stop"
+                if skippable and controls.take_skip():
+                    return "skip"
+            yield blk
+        return None
 
     current = start or random.choice(pool)
     audio = decode(current.path)
@@ -143,9 +161,10 @@ def stream_mix(
         if last or len(pool) < 2:
             # Play out to cue_out with a short fade to silence, then stop.
             end = min(len(audio), int(current.cue_out * sr))
-            yield from _blocks(audio[pos:end], block)
-            tail = audio[end : end + sr]
-            yield from _blocks(_crossfade(tail, np.zeros((0, 2), np.float32)), block)
+            if (yield from emit(audio[pos:end], skippable=False)) != "stop":
+                tail = audio[end : end + sr]
+                yield from emit(_crossfade(tail, np.zeros((0, 2), np.float32)),
+                                skippable=False)
             return
 
         nxt = choose(current, pool, set(history))
@@ -154,12 +173,17 @@ def stream_mix(
 
         # Plan the transition from beat grids alone, stream the track body
         # while the next track decodes, then render the beatmatched,
-        # EQ-swapped fade (pre-rendered - no realtime DSP constraints).
+        # EQ-swapped fade (pre-rendered - no realtime DSP constraints). A skip
+        # here ends the body early and cuts straight into the prepared segue.
         plan = plan_transition(current, nxt, len(audio), max(2, int(_live(fade_beats))), sr)
-        yield from _blocks(audio[pos : plan.out_start_f], block)
+        if (yield from emit(audio[pos : plan.out_start_f])) == "stop":
+            return
 
         next_audio = prefetch.get()
-        yield from _blocks(render_transition(plan, audio, next_audio, sr), block)
+        # The segue itself isn't skippable: a stray skip belongs to the next track.
+        if (yield from emit(render_transition(plan, audio, next_audio, sr),
+                            skippable=False)) == "stop":
+            return
 
         current, audio = nxt, next_audio
         pos = min(len(audio), plan.in_end_f)

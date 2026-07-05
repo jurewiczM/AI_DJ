@@ -26,13 +26,22 @@ FORMATS = {  # stream format -> (codec args, container, content-type)
 }
 
 
-def play(blocks: Iterator[np.ndarray], sr: int = SAMPLE_RATE) -> None:
+def play(blocks: Iterator[np.ndarray], sr: int = SAMPLE_RATE, controls=None) -> None:
     import sounddevice as sd  # deferred: needs PortAudio, not required for rendering
+
+    # While paused we feed silence (keeps the stream from underrunning) and
+    # hold the pulled block until resume, so no audio is lost. `stop` ends it.
+    silence = np.zeros((sr // 4, 2), dtype=np.float32)
 
     # Blocking writes + high latency = simple and gapless; the sequencer
     # prefetches decodes so block production stays ahead of realtime.
     with sd.OutputStream(samplerate=sr, channels=2, dtype="float32", latency="high") as stream:
         for block in blocks:
+            if controls is not None:
+                while controls.paused and not controls.stopped:
+                    stream.write(silence)
+                if controls.stopped:
+                    break
             if len(block):
                 stream.write(np.ascontiguousarray(block))
 

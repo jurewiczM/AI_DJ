@@ -1,9 +1,9 @@
 TODO:
-MustHave:
-1. Other companies's models as brains.
-2. more robust options (brain/voice)
-3. music controllers
-4. Deslopify
+MustHave (all done):
+1. [DONE] Other companies's models as brains.   brain.py: openai/groq/xai/mistral/gemini/local
+2. [DONE] more robust options (brain/voice)      [brain] provider/base_url, per-provider keys, live swap
+3. [DONE] music controllers                      controls.py: skip/pause/stop (web /control + terminal keys)
+4. [DONE] Deslopify                              host.py cliché filter + one regeneration, [host] deslop
 
 To plan
 5. Login with spotify/soundcloud + live playlist?

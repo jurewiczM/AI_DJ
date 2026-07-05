@@ -87,10 +87,21 @@ def main(argv: list[str] | None = None) -> int:
 
     start = db.get_track(conn, args.start) if args.start else None
     vibe = args.vibe or cfg.vibe
+
+    # One shared brain drives both track picks and banter (any provider).
+    from . import brain as brainmod
+    try:
+        the_brain = brainmod.create_brain(cfg)
+    except Exception as e:
+        print(f"brain: {e}; continuing without an LLM")
+        the_brain = None
+    if the_brain is not None:
+        print(f"brain: {the_brain.name} ({getattr(the_brain, 'model', '?')})")
+
     llm_selector = None
     if vibe:
         from . import selector
-        llm_selector = selector.LLMSelector(vibe, tracks, model=cfg.model)
+        llm_selector = selector.LLMSelector(vibe, tracks, brain=the_brain)
     radio_host = None
     if args.voice:
         from . import host, tts
@@ -107,15 +118,16 @@ def main(argv: list[str] | None = None) -> int:
             radio_host = host.Host(
                 engine,
                 vibe=vibe,
-                model=cfg.model,
+                brain=the_brain,
                 station=cfg.station,
                 persona=cfg.persona,
                 talk_every=cfg.talk_every,
+                deslop=cfg.deslop,
             )
 
     state = webui.StationState(
         cfg, mode=args.command, stream_url=stream_url,
-        selector=llm_selector, host=radio_host, pool=tracks,
+        selector=llm_selector, host=radio_host, pool=tracks, brain=the_brain,
         config_path=Path(args.config) if args.config else config.DEFAULT_PATH,
         fade_beats=args.fade_beats,  # None -> config value
     )
@@ -123,7 +135,7 @@ def main(argv: list[str] | None = None) -> int:
         webui.start_web(state, args.web if args.web >= 0 else cfg.web_port, cfg.web_host)
 
     def on_track(t):
-        print(f"♪ now playing: {t.name}  ({t.bpm:.1f} BPM, {t.key or '?'})", flush=True)
+        print(f"now playing: {t.name}  ({t.bpm:.1f} BPM, {t.key or '?'})", flush=True)
         state.on_track(t)
         if stream_url:  # push now-playing to the Icecast mount, off-thread
             threading.Thread(target=playback.update_metadata,
@@ -140,6 +152,7 @@ def main(argv: list[str] | None = None) -> int:
         choose=state.choose,
         voice_for=state.voice_for if (radio_host or args.web is not None) else None,
         duck_gain=lambda: state.duck_gain,
+        controls=state.controls,
     )
 
     try:
@@ -147,6 +160,7 @@ def main(argv: list[str] | None = None) -> int:
             duration = playback.render(blocks, args.output)
             print(f"wrote {args.output} ({duration:.1f}s)")
         elif args.command == "stream":
+            _start_key_listener(state.controls)
             playback.stream_icecast(
                 blocks, stream_url,
                 fmt=cfg.stream_format, bitrate=cfg.stream_bitrate,
@@ -154,10 +168,55 @@ def main(argv: list[str] | None = None) -> int:
                 genre=cfg.stream_genre,
             )
         else:
-            playback.play(blocks)
+            _start_key_listener(state.controls)
+            playback.play(blocks, controls=state.controls)
     except KeyboardInterrupt:
         print("\nstopped")
     return 0
+
+
+def _start_key_listener(controls) -> None:
+    """Terminal music controls for interactive sessions (POSIX TTYs only).
+
+    Single keystrokes on stdin: space/p pause, n/. skip, q quit. Silently a
+    no-op when stdin isn't a terminal (piped, redirected) or on non-POSIX
+    platforms - the web panel provides the same controls everywhere.
+    """
+    import sys
+
+    if not sys.stdin.isatty():
+        return
+    try:
+        import select
+        import termios
+        import tty
+    except ImportError:
+        return
+
+    def loop() -> None:
+        fd = sys.stdin.fileno()
+        old = termios.tcgetattr(fd)
+        try:
+            tty.setcbreak(fd)  # leaves signals on, so Ctrl-C still quits
+            while not controls.stopped:
+                if not select.select([sys.stdin], [], [], 0.2)[0]:
+                    continue
+                ch = sys.stdin.read(1)
+                if ch in (" ", "p"):
+                    print("paused" if controls.toggle_pause() else "resumed", flush=True)
+                elif ch in ("n", "."):
+                    controls.skip()
+                    print("skip", flush=True)
+                elif ch in ("q",):
+                    controls.stop()
+                    print("stopping", flush=True)
+                    return
+        finally:
+            termios.tcsetattr(fd, termios.TCSADRAIN, old)
+
+    import threading
+    print("controls: space/p pause, n next, q quit", flush=True)
+    threading.Thread(target=loop, daemon=True).start()
 
 
 def _mix_args(p: argparse.ArgumentParser) -> None:
@@ -169,10 +228,11 @@ def _mix_args(p: argparse.ArgumentParser) -> None:
                    help="track id to start from (see `djai list`)")
     p.add_argument("--vibe", default=None, metavar="TEXT",
                    help='vibe directive for the LLM selector, e.g. "chill sunday '
-                        'afternoon" (needs ANTHROPIC_API_KEY; default: BPM heuristic)')
+                        'afternoon" (needs a brain provider key, see [brain] in '
+                        '`djai config`; default: BPM heuristic)')
     p.add_argument("--voice", action="store_true",
                    help="radio-host voice-overs between tracks (needs a Piper "
-                        "voice model; LLM banter if ANTHROPIC_API_KEY is set, "
+                        "voice model; LLM banter if a brain key is set, "
                         "canned lines otherwise)")
     p.add_argument("--web", nargs="?", const=-1, type=int, default=None, metavar="PORT",
                    help="serve the status/config page (default port: config [web], 8330)")

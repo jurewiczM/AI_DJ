@@ -1,11 +1,11 @@
-"""Phase-2 transition rendering: beatmatched, EQ-swapped crossfades.
+"""Transition rendering: beatmatched, EQ-swapped crossfades.
 
 For each transition the outgoing track's fade window (N beats ending at its
 cue_out) is time-stretched so its beats land exactly on the incoming track's
 beat grid, then the two are crossfaded with a bass handoff: the outgoing
 track's lows are cut as the incoming track's lows enter. The incoming track
-plays at native tempo throughout, so the mix continues seamlessly after the
-fade with no tempo jump.
+plays at native tempo throughout, so the mix continues after the fade with no
+tempo jump.
 
 Planning (beat math only) is separate from rendering (audio DSP) so the
 sequencer can stream the track body while the next track is still decoding.
@@ -126,7 +126,7 @@ def eq_crossfade(out_seg: np.ndarray, in_seg: np.ndarray, sr: int = SAMPLE_RATE,
     return np.clip(mixed, -1.0, 1.0)
 
 
-# Voice-over ducking (phase 4). Sidechain-style: music dips while the host
+# Voice-over ducking. Sidechain-style: music dips while the host
 # talks, then swells back. Values tuned for speech intelligibility over music.
 DUCK_GAIN = 0.25
 DUCK_FADE_SECONDS = 0.4

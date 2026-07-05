@@ -1,4 +1,4 @@
-"""Phase 4 voice personality: host banter text -> a pluggable TTS engine.
+"""Voice personality: host banter text -> a pluggable TTS engine.
 
 The Host writes a one-liner for each segue (LLM if available, canned
 templates otherwise - a missing API key must never mean dead air) and
@@ -11,14 +11,12 @@ track's intro (see transition.duck_in).
 from __future__ import annotations
 
 import json
-import os
 import random
 
 import numpy as np
 
 from .db import Track
 
-DEFAULT_MODEL = "claude-opus-4-8"
 HISTORY_LINES = 10
 
 BANTER_SCHEMA = {
@@ -27,6 +25,17 @@ BANTER_SCHEMA = {
     "required": ["script"],
     "additionalProperties": False,
 }
+
+# Overused radio/AI filler the "deslop" pass rejects. Kept distinct from the
+# TEMPLATES fallback phrasing below so the two never contradict each other.
+DESLOP_PHRASES = (
+    "buckle up", "without further ado", "sit back", "settle in",
+    "dive in", "dive right in", "let's dive", "take you on a journey",
+    "sonic journey", "get ready", "brace yourself", "hold onto your",
+    "hold on to your", "in the world of", "we've got a treat", "coming at you",
+    "let's get into it", "take it away", "get lost in", "prepare to",
+    "let the music", "close your eyes",
+)
 
 # System prompt template; rendered once per session so the prefix stays
 # byte-stable (cacheable) even with a custom station name / persona.
@@ -37,7 +46,10 @@ BANTER_SYSTEM = (
     "energy, mention the incoming track naturally. The text is read aloud by "
     "TTS, so use plain speakable words only - no emojis, hashtags, "
     "abbreviations or stage directions. Vary your phrasing; never repeat the "
-    "structure of recent lines."
+    "structure of recent lines. Sound like a real person, not ad copy: no "
+    "generic hype or filler clichés (\"buckle up\", \"without further ado\", "
+    "\"sit back and relax\", \"take you on a journey\", \"dive in\"), no "
+    "em-dash \"not just X, it's Y\" constructions."
 )
 
 TEMPLATES = [
@@ -67,28 +79,36 @@ class Host:
         vibe: str | None = None,
         model: str | None = None,
         client=None,
+        brain=None,
         quiet: bool = False,
         station: str = "DJ AI",
         persona: str = "",
         talk_every: int = 1,
+        deslop: bool = True,
     ):
         self.tts = tts
         self.vibe = vibe or "freeform - read the room"
-        self.model = model or os.environ.get("DJAI_MODEL", DEFAULT_MODEL)
         self.quiet = quiet
         self.talk_every = talk_every  # mutable at runtime (web UI); 0 = silent
+        self.deslop = deslop  # reject cliché banter and regenerate once
         self._segues = 0
         self.set_style(station, persona)
         self.history: list[str] = []
-        if client is not None:
-            self.client = client
+        # `brain` is any object with pick_json(); `client` is the legacy
+        # anthropic-SDK seam (wrapped). A missing brain just means template banter.
+        if brain is not None:
+            self.brain = brain
+        elif client is not None:
+            from .brain import AnthropicBrain
+
+            self.brain = AnthropicBrain(model=model, client=client)
         else:
             try:
-                import anthropic  # deferred: optional at runtime
+                from .brain import AnthropicBrain
 
-                self.client = anthropic.Anthropic()
+                self.brain = AnthropicBrain(model=model)
             except Exception:
-                self.client = None  # template banter still works
+                self.brain = None  # template banter still works
 
     def set_style(self, station: str | None = None, persona: str | None = None) -> None:
         """(Re)build the on-air identity; callable mid-session from the web UI.
@@ -106,7 +126,7 @@ class Host:
             self.system += f"\nHost persona: {self.persona}"
 
     def banter_text(self, prev: Track, nxt: Track) -> str:
-        text = self._llm_banter(prev, nxt) if self.client is not None else None
+        text = self._llm_banter(prev, nxt) if self.brain is not None else None
         if text is None:
             text = random.choice(TEMPLATES).format(
                 prev=speakable(prev.name), nxt=speakable(nxt.name), station=self.station
@@ -123,14 +143,29 @@ class Host:
         try:
             text = self.banter_text(prev, nxt)
             if not self.quiet:
-                print(f"🎙  {text}", flush=True)
+                print(f"host: {text}", flush=True)
             return self.tts.speak(text)
         except Exception as e:
             if not self.quiet:
                 print(f"host: skipping voice-over ({e})", flush=True)
             return None
 
+    @staticmethod
+    def slop(text: str) -> str | None:
+        """First overused-cliché phrase in `text`, or None if it reads clean."""
+        low = text.lower()
+        return next((p for p in DESLOP_PHRASES if p in low), None)
+
     def _llm_banter(self, prev: Track, nxt: Track) -> str | None:
+        text = self._banter_once(prev, nxt)
+        # Deslop: one regeneration if the first draft leans on filler clichés.
+        if text and self.deslop and (bad := self.slop(text)):
+            retry = self._banter_once(prev, nxt, avoid=bad)
+            if retry and not self.slop(retry):
+                return retry
+        return text
+
+    def _banter_once(self, prev: Track, nxt: Track, avoid: str | None = None) -> str | None:
         prompt = (
             f"Vibe directive: {self.vibe}\n"
             f"Your recent lines (do not repeat their phrasing): "
@@ -139,18 +174,12 @@ class Host:
             f"Incoming track: {speakable(nxt.name)} ({nxt.bpm:.0f} BPM)\n"
             "Write your line."
         )
+        if avoid:
+            prompt += (f'\nYour last attempt used the cliché "{avoid}". Write a fresh, '
+                       "specific line that avoids it and any similar radio filler.")
         try:
-            response = self.client.messages.create(
-                model=self.model,
-                max_tokens=1024,
-                system=self.system,
-                output_config={"format": {"type": "json_schema", "schema": BANTER_SCHEMA}},
-                messages=[{"role": "user", "content": prompt}],
-            )
-            if response.stop_reason not in ("end_turn", "stop_sequence"):
-                raise ValueError(f"unexpected stop_reason {response.stop_reason!r}")
-            text = next(b.text for b in response.content if b.type == "text")
-            return json.loads(text)["script"].strip() or None
+            data = self.brain.pick_json(self.system, prompt, BANTER_SCHEMA)
+            return data["script"].strip() or None
         except Exception as e:
             if not self.quiet:
                 print(f"host: template banter ({e})", flush=True)
