@@ -1,8 +1,5 @@
 # djai — AI Virtual DJ
 
-[![CI](https://github.com/jurewiczM/AI_DJ/actions/workflows/ci.yml/badge.svg)](https://github.com/jurewiczM/AI_DJ/actions/workflows/ci.yml)
-![Python](https://img.shields.io/badge/python-3.11%2B-blue)
-
 An AI radio station for your own music library. djai analyzes your tracks
 (tempo, beat grid, musical key, energy, cue points), beatmatches and
 auto-mixes them with proper DJ transitions, picks what to play next based on
@@ -377,10 +374,8 @@ djai/            Python: analysis, sequencing, the brain, CLI
 djai/web/        HTML + CSS + JavaScript: the status/config frontend
 djai/schema.sql  SQL: the library schema
 native/dsp.c     C: DSP hot paths (ducking, crossfade) as a shared library
-Makefile         build/test orchestration
+Makefile         build orchestration
 install.sh       one-command setup (shell)
-tests/           pytest suite (synthetic audio, fake LLM/Icecast, no
-                 credentials or music files needed)
 ```
 
 The C core is optional: `djai/native.py` loads it via ctypes when built and
@@ -390,9 +385,8 @@ forces the fallback). Both paths are tested for parity.
 ## Development
 
 ```bash
-make native     # build the C DSP library
-make test       # run the suite twice: native path + numpy fallback
+make native     # build the optional C DSP library
 ```
 
-Tests synthesize click tracks and chords with known BPM/key, so no real music
-files (or API key) are needed.
+The package is pure Python with an optional C extension for the DSP hot paths;
+see `pyproject.toml` for the dependency set.

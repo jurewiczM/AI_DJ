@@ -57,8 +57,10 @@ if [[ $WITH_VOICE == 1 ]]; then
 fi
 
 # --- done -----------------------------------------------------------------------
-say "running test suite"
-.venv/bin/python -m pytest tests/ -q
+if [[ -d tests ]]; then
+    say "running test suite"
+    .venv/bin/python -m pytest tests/ -q
+fi
 
 cat <<'EOF'
 

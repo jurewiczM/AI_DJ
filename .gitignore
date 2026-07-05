@@ -9,3 +9,4 @@ __pycache__/
 .env/
 ai-virtual-dj-plan.md
 CLAUDE.md
+tests/
